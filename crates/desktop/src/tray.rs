@@ -54,35 +54,36 @@ pub fn start_system_tray(cmd_tx: mpsc::UnboundedSender<EngineCommand>) {
         let resume_id = item_resume_all.id().clone();
         let quit_id = item_quit.id().clone();
 
-        // 后台轮询托盘事件（左键单击唤起主窗口，右键菜单触发对应操作）
+        // 独立阻塞监听托盘图标事件（零延迟响应左键单击，避免大量 Move 事件排队拖慢）
+        std::thread::spawn(move || {
+            let tray_rx = TrayIconEvent::receiver();
+            while let Ok(ev) = tray_rx.recv() {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = ev
+                {
+                    bring_window_to_front(WINDOW_TITLE);
+                }
+            }
+        });
+
+        // 独立阻塞监听托盘右键菜单事件（零延迟、零空转 CPU）
         std::thread::spawn(move || {
             let menu_rx = MenuEvent::receiver();
-            let tray_rx = TrayIconEvent::receiver();
-            loop {
-                if let Ok(ev) = tray_rx.try_recv() {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = ev
-                    {
-                        bring_window_to_front(WINDOW_TITLE);
-                    }
+            while let Ok(ev) = menu_rx.recv() {
+                if ev.id == show_id {
+                    bring_window_to_front(WINDOW_TITLE);
+                } else if ev.id == hide_id {
+                    hide_window(WINDOW_TITLE);
+                } else if ev.id == pause_id {
+                    let _ = cmd_tx.send(EngineCommand::PauseAll);
+                } else if ev.id == resume_id {
+                    let _ = cmd_tx.send(EngineCommand::UnpauseAll);
+                } else if ev.id == quit_id {
+                    let _ = cmd_tx.send(EngineCommand::ShutdownAndExit);
                 }
-                if let Ok(ev) = menu_rx.try_recv() {
-                    if ev.id == show_id {
-                        bring_window_to_front(WINDOW_TITLE);
-                    } else if ev.id == hide_id {
-                        hide_window(WINDOW_TITLE);
-                    } else if ev.id == pause_id {
-                        let _ = cmd_tx.send(EngineCommand::PauseAll);
-                    } else if ev.id == resume_id {
-                        let _ = cmd_tx.send(EngineCommand::UnpauseAll);
-                    } else if ev.id == quit_id {
-                        let _ = cmd_tx.send(EngineCommand::ShutdownAndExit);
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
             }
         });
 
