@@ -1,16 +1,22 @@
 /**
- * IDM-Aria2-RS 网页内容注入脚本 (Content Script)
- * 功能：
- * 1. 仿 IDM 视频悬浮下载条：自动检测页面中的 <video> / <audio> 直链媒体并在右上角显示「⬇ 使用 IDM 下载该视频」浮动面板
- * 2. 仿 IDM 划词/整页批量提取下载链接：支持右键提取选中区域或整页中所有匹配后缀的下载直链
+ * Gravita 网页内容注入脚本 (Content Script, all_frames: true)
+ * 借鉴 IDM 扩展交互：
+ * 1. 全局监听 Alt 键点击：按住 Alt 点击任意下载链接时通知后台临时绕过拦截，放行给浏览器原生下载
+ * 2. 仿 IDM 视频右上角悬浮下载条：优先读取 <video> 直链，若为 blob: 流则自动向后台拉取 webRequest 嗅探到的真实媒体源
+ * 3. 划词/整页批量提取可下载直链
  */
 
 const DOWNLOADABLE_EXT_RE =
   /\.(zip|rar|7z|tar|gz|xz|exe|msi|dmg|apk|iso|mp4|mkv|avi|mov|webm|mp3|flac|wav|pdf|docx?|xlsx?|pptx?)(\?.*)?$/i;
 
-/**
- * 提取当前选中区域（若有）或整页中的所有可下载链接
- */
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${bytes} B`;
+}
+
 function collectDownloadableLinks() {
   const selection = window.getSelection();
   const urls = new Set();
@@ -36,17 +42,13 @@ function collectDownloadableLinks() {
         urls.add(resolved);
       }
     } catch {
-      // 忽略非法链接
+      // ignore invalid href
     }
   }
-
   return Array.from(urls).slice(0, 50);
 }
 
-/**
- * 解析媒体元素的真实播放源（排除无法直接由外部下载的 blob: 流）
- */
-function resolveMediaSrc(mediaEl) {
+function resolveDirectVideoSrc(mediaEl) {
   const candidates = [mediaEl.currentSrc, mediaEl.src];
   for (const s of mediaEl.querySelectorAll("source[src]")) {
     candidates.push(s.src);
@@ -63,17 +65,24 @@ function resolveMediaSrc(mediaEl) {
   return null;
 }
 
-/**
- * 为检测到直链的 <video> 元素挂载 IDM 风格右上角浮动下载条
- */
+function querySniffedMedia() {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ type: "IDM_GET_TAB_MEDIA" }, (resp) => {
+        void chrome.runtime.lastError;
+        resolve(resp?.items || []);
+      });
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
 function attachVideoGrabber() {
   const videos = document.querySelectorAll("video");
   for (const video of videos) {
-    if (video.dataset.idmBound === "true") continue;
-    const src = resolveMediaSrc(video);
-    if (!src) continue;
-
-    video.dataset.idmBound = "true";
+    if (video.dataset.gravitaBound === "true") continue;
+    video.dataset.gravitaBound = "true";
 
     const badge = document.createElement("button");
     badge.type = "button";
@@ -93,48 +102,99 @@ function attachVideoGrabber() {
       cursor: "pointer",
     });
 
+    let activeCandidate = null;
+    let hideTimer = null;
+
     const updatePosition = () => {
       const rect = video.getBoundingClientRect();
       if (rect.width < 120 || rect.height < 80) {
         badge.style.display = "none";
-        return;
+        return false;
       }
       badge.style.top = `${Math.max(6, rect.top + 8)}px`;
-      badge.style.left = `${Math.max(6, rect.right - 210)}px`;
+      badge.style.left = `${Math.max(6, rect.right - 230)}px`;
+      return true;
     };
 
-    video.addEventListener("mouseenter", () => {
-      const current = resolveMediaSrc(video);
-      if (!current) return;
-      updatePosition();
-      badge.style.display = "block";
+    video.addEventListener("mouseenter", async () => {
+      if (hideTimer) clearTimeout(hideTimer);
+      const direct = resolveDirectVideoSrc(video);
+      if (direct) {
+        activeCandidate = { url: direct, filename: null };
+        badge.textContent = "⬇ 使用 Gravita 下载该视频";
+      } else {
+        const sniffed = await querySniffedMedia();
+        if (sniffed.length > 0) {
+          const top = sniffed[0];
+          activeCandidate = { url: top.url, filename: top.filename, referer: top.referer };
+          const sz = formatBytes(top.size);
+          badge.textContent = sz
+            ? `⬇ 下载该视频 (${top.ext.toUpperCase()} · ${sz})`
+            : `⬇ 下载该视频 (${top.ext.toUpperCase()})`;
+        } else {
+          activeCandidate = null;
+          badge.style.display = "none";
+          return;
+        }
+      }
+      if (updatePosition()) {
+        badge.style.display = "block";
+      }
     });
+
+    const scheduleHide = () => {
+      hideTimer = setTimeout(() => {
+        badge.style.display = "none";
+      }, 1500);
+    };
+    video.addEventListener("mouseleave", scheduleHide);
+    badge.addEventListener("mouseenter", () => {
+      if (hideTimer) clearTimeout(hideTimer);
+    });
+    badge.addEventListener("mouseleave", scheduleHide);
 
     badge.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const current = resolveMediaSrc(video) || src;
+      if (!activeCandidate?.url) return;
       chrome.runtime.sendMessage(
         {
           type: "IDM_DOWNLOAD_URLS",
-          urls: [{ url: current, filename: null }],
+          urls: [activeCandidate],
           referer: window.location.href,
         },
         () => {
+          void chrome.runtime.lastError;
           badge.textContent = "✓ 已发送至 Gravita";
           setTimeout(() => {
-            badge.textContent = "⬇ 使用 Gravita 下载该视频";
             badge.style.display = "none";
-          }, 1800);
+          }, 1500);
         }
       );
     });
 
-    document.body.appendChild(badge);
+    document.body?.appendChild(badge);
   }
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
+  // 仿 IDM 快捷键：按住 Alt 键点击任意下载链接时临时绕过拦截
+  document.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.altKey) {
+        try {
+          chrome.runtime.sendMessage({ type: "IDM_ALT_BYPASS" }, () => {
+            void chrome.runtime.lastError;
+          });
+        } catch {
+          // ignore
+        }
+      }
+    },
+    true
+  );
+
   attachVideoGrabber();
   const observer = new MutationObserver(() => attachVideoGrabber());
   if (document.documentElement) {

@@ -1,6 +1,16 @@
 /**
  * 浏览器下载拦截过滤规则与请求头组装模块
+ * 借鉴 IDM 智能拦截策略：
+ * - 默认采用「智能全量接管模式」（extensions 留空时）：拦截所有浏览器触发的 HTTP/HTTPS 下载，
+ *   自动排除前端导出/网页类小文件（html/json/csv/svg 等）、低于最小大小阈值的文件及排除域名。
+ * - 若用户手动填写了扩展名白名单（如 zip, mp4），则按用户自定义白名单精准过滤。
  */
+
+/** 默认不拦截的网页/前端本地导出文本类扩展名 */
+export const IGNORED_EXTENSIONS = [
+  "html", "htm", "xhtml", "mhtml",
+  "json", "xml", "csv", "ics", "svg", "css", "js", "mjs",
+];
 
 export const DEFAULT_CONFIG = {
   /** 是否开启自动下载拦截 */
@@ -9,14 +19,13 @@ export const DEFAULT_CONFIG = {
   desktopEndpoint: "http://127.0.0.1:16800",
   /** 可选鉴权 Token（对应桌面端 bridge_token） */
   token: "",
-  /** 最小拦截文件大小（字节），默认 1 MB */
+  /** 最小拦截文件大小（字节），默认 1 MB（未知大小 fileSize < 0 时仍放行拦截） */
   minFileSizeBytes: 1024 * 1024,
-  /** 允许拦截的扩展名列表（小写，不含点号） */
-  extensions: [
-    "zip", "rar", "7z", "tar", "gz", "xz",
-    "exe", "msi", "dmg", "apk", "iso",
-    "mp4", "mkv", "avi", "mov", "mp3", "flac", "pdf",
-  ],
+  /**
+   * 可选自定义拦截扩展名白名单（小写，不含点号）。
+   * 留空数组 [] 表示「智能全量接管模式」（推荐，自动接管 .ipa/.deb/.dmg/无后缀直链等所有下载文件）。
+   */
+  extensions: [],
   /** 不拦截的域名黑名单 */
   excludedDomains: [],
 };
@@ -58,11 +67,23 @@ export function shouldInterceptDownload(candidate, config = DEFAULT_CONFIG) {
 
   const name = extractFilename(candidate, parsedUrl);
   const dotIdx = name.lastIndexOf(".");
-  if (dotIdx <= 0 || dotIdx === name.length - 1) {
+  const ext =
+    dotIdx > 0 && dotIdx < name.length - 1 ? name.slice(dotIdx + 1).toLowerCase() : "";
+
+  const customExts = (config.extensions || []).filter(Boolean);
+  if (customExts.length > 0) {
+    return ext !== "" && customExts.includes(ext);
+  }
+
+  // 智能全量接管模式：自动排除网页/前端小文本文件，其余所有浏览器触发的下载（含 .ipa / .deb / 无后缀直链）一律接管
+  if (ext && IGNORED_EXTENSIONS.includes(ext)) {
     return false;
   }
-  const ext = name.slice(dotIdx + 1).toLowerCase();
-  return (config.extensions || []).includes(ext);
+  const mime = (candidate.mime || "").toLowerCase();
+  if (mime.startsWith("text/html") || mime === "image/svg+xml") {
+    return false;
+  }
+  return true;
 }
 
 /**

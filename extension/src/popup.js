@@ -14,6 +14,60 @@ async function refreshHealth(endpoint) {
   badge.className = `badge ${ok ? "online" : "offline"}`;
 }
 
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${bytes} B`;
+}
+
+async function loadSniffedMedia() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id) return;
+    chrome.runtime.sendMessage({ type: "IDM_GET_TAB_MEDIA", tabId: tab.id }, (resp) => {
+      void chrome.runtime.lastError;
+      const items = resp?.items || [];
+      const box = $("mediaBox");
+      const list = $("mediaList");
+      if (!box || !list || items.length === 0) return;
+
+      $("mediaTitle").textContent = `🎬 当前页面嗅探到 ${items.length} 个媒体资源`;
+      list.innerHTML = "";
+      for (const item of items.slice(0, 6)) {
+        const row = document.createElement("div");
+        row.className = "media-item";
+        const name = document.createElement("span");
+        name.className = "media-name";
+        const sz = formatBytes(item.size);
+        name.textContent = sz ? `[${item.ext.toUpperCase()} · ${sz}] ${item.filename}` : `[${item.ext.toUpperCase()}] ${item.filename}`;
+        name.title = item.url;
+
+        const btn = document.createElement("button");
+        btn.className = "media-btn";
+        btn.textContent = "下载";
+        btn.addEventListener("click", () => {
+          chrome.runtime.sendMessage(
+            { type: "IDM_DOWNLOAD_URLS", urls: [item], referer: tab.url || item.referer },
+            () => {
+              void chrome.runtime.lastError;
+              btn.textContent = "已发送";
+              btn.disabled = true;
+            }
+          );
+        });
+        row.appendChild(name);
+        row.appendChild(btn);
+        list.appendChild(row);
+      }
+      box.style.display = "block";
+    });
+  } catch {
+    // ignore
+  }
+}
+
 async function init() {
   const stored = await chrome.storage.local.get("config");
   const cfg = { ...DEFAULT_CONFIG, ...(stored.config || {}) };
@@ -26,6 +80,7 @@ async function init() {
   $("excludedDomains").value = (cfg.excludedDomains || []).join(", ");
 
   await refreshHealth(cfg.desktopEndpoint);
+  await loadSniffedMedia();
 
   $("saveBtn").addEventListener("click", async () => {
     const minMb = Math.max(0, Number.parseFloat($("minSizeMb").value) || 0);

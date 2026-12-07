@@ -17,12 +17,22 @@
     button { width: 100%; padding: 8px; border: none; border-radius: 4px; background: #2563eb; color: #fff; font-weight: 500; cursor: pointer; }
     button:hover { background: #1d4ed8; }
     .msg { margin-top: 8px; font-size: 12px; color: #15803d; text-align: center; min-height: 16px; }
+    .media-box { margin-bottom: 12px; padding: 8px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; display: none; }
+    .media-title { font-size: 12px; font-weight: 600; color: #1e40af; margin-bottom: 6px; }
+    .media-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 0; border-top: 1px solid #dbeafe; font-size: 11px; }
+    .media-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1e293b; }
+    .media-btn { width: auto; padding: 3px 8px; font-size: 11px; background: #2563eb; border-radius: 3px; flex-shrink: 0; }
   </style>
 </head>
 <body>
   <div class="header">
     <span class="title">Gravita 助手</span>
     <span id="status" class="badge offline">检测中...</span>
+  </div>
+
+  <div id="mediaBox" class="media-box">
+    <div id="mediaTitle" class="media-title">🎬 当前页面嗅探到的媒体资源</div>
+    <div id="mediaList"></div>
   </div>
 
   <div class="row">
@@ -46,8 +56,8 @@
   </div>
 
   <div class="field">
-    <label for="extensions">拦截扩展名（逗号分隔）</label>
-    <input id="extensions" type="text" />
+    <label for="extensions">自定义拦截扩展名（留空 = 智能拦截全部下载文件）</label>
+    <input id="extensions" type="text" placeholder="留空自动接管全部，或填 zip, mp4, exe" />
   </div>
 
   <div class="field">
