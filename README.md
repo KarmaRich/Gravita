@@ -1,24 +1,27 @@
 <div align="center">
   <img src="./resources/gravita.png" width="128" height="128" alt="Gravita Logo" />
   <h1>Gravita (引力下载器)</h1>
-  <p><strong>基于 Rust + GPUI + Aria2 构建的高性能多线程桌面下载器与浏览器接管套件</strong></p>
+  <p><strong>基于 Rust + CPUI + Aria2 构建的超轻量现代多线程桌面下载器与浏览器接管套件</strong></p>
 </div>
 
 ---
 
 ## 一、 项目简介
 
-**Gravita** 是一款使用 **Rust** 与 **GPUI (`gpui-kit`)** 构建的原生桌面下载管理器。它深度复刻了经典 IDM (Internet Download Manager) 的高效表格工作流，同时内置并托管全能下载引擎 **`aria2c`**，支持 **HTTP / HTTPS 多线程分片加速、断点续传、过期换链续传、BitTorrent / 磁力链 (`magnet:?`)** 以及 **Chrome / Edge 浏览器下载自动接管与网页视频悬浮嗅探**。
+**Gravita** 是一款使用 **Rust** 与 **CPUI (`cpui`)** 纯 CPU 超轻量渲染引擎构建的原生桌面下载管理器（无需 GPU/Vulkan 依赖，极低内存占用、秒级启动）。它采用现代极简工作台布局，同时内置并托管增强版 **`aria2c`**（128 线程解锁 + OpenSSL TLS 1.3），支持 **HTTP / HTTPS 多线程分片加速、断点续传、过期换链续传、BitTorrent / 磁力链 (`magnet:?`)** 以及 **Chrome / Edge 浏览器智能下载接管与全站音视频流嗅探**。
 
 ---
 
 ## 二、 核心特性
 
 ### 1. 桌面客户端 (`crates/desktop` & `crates/core`)
-- **经典三栏布局**：顶栏大图标操作区 + 左侧可折叠分类/状态导航树（覆盖 6 大文件分类与 5 种生命周期状态）+ 右侧可滚动高速任务列表 + 底部实时状态栏。
-- **底部任务检查器与 32 槽动态分片进度图**：
-  - 选中任意任务即可实时查看 `aria2` 十六进制分片位图 (`bitfield`) 渲染而成的 **32 格蓝色分片区块进度条**、实时并发连接数与保存路径。
-  - 提供一键 **「▶ 打开文件」**（或双击已完成任务行直接打开）、**「📁 定位文件」**（调用 `explorer /select` 高亮定位）、**「🔗 复制链接」**、**「↻ 刷新链接/重下」**（直链或 Cookie 过期时替换旧 GID 并无缝接续原文件进度）、**「🗑 彻底删除(含本地文件)」**。
+- **现代极简工作台布局（CPUI 纯 CPU 渲染）**：
+  - **左侧导航栏**：内置品牌标识与引擎在线状态指示、醒目「＋ 新建下载」与批量下载入口、精简状态导航（全部 / 正在下载 / 已完成 / 已暂停 / 等待队列 / 出错）、**实时网速迷你折线图**（`canvas` 动态绘制）以及底部快捷工具栏。
+  - **浅色 / 深色 / 跟随系统主题一键切换**：点击左下角主题图标实时切换并持久化保存。
+  - **现代任务卡片流**：顶部支持文件分类筛选胶囊（压缩 / 视频 / 程序 / 文档 / 音乐 / 其他）与实时搜索；每张任务卡片展示文件类型图标、文件名、彩色圆角进度条、大小/分类/状态、实时速率/剩余时间、**下载日期时间**以及行内快捷操作按钮。
+  - **右键菜单与一键清空**：右键任意任务卡片可直接执行继续/暂停、刷新链接续传、打开文件/目录、复制链接、删除记录或彻底删除本地文件；顶栏提供「清空」弹窗，支持一键清空已完成或全部记录。
+- **可折叠任务详情面板与 32 槽动态分片进度图**：
+  - 点击任务卡片展开底部详情，**再次点击同一卡片即可收起**；实时查看 `aria2` 十六进制分片位图 (`bitfield`) 渲染的 **32 格分片区块进度条**、并发连接数、完整链接与保存路径。
 - **远程文件元数据预检 (`probe.rs`)**：
   - 新建任务、剪贴板自动识别或浏览器推送下载时，自动发送带 `Range: bytes=0-0`（透传 Cookie / Referer / 代理）的预检请求。
   - 自动跟随 302 重定向、解析 `Content-Disposition`（含 RFC 5987 `filename*=UTF-8''`）获取服务器真实文件名、探测文件准确大小、判断多线程断点续传支持能力，并自动映射到对应的分类子目录（如 `Downloads/Video`、`Downloads/Compressed`）。
@@ -32,9 +35,13 @@
   - **零外部 Shell 进程调用**：通过 FFI 直接调用 `shell32.dll` (`Shell_NotifyIconW`) 弹出原生完成/失败气泡通知，调用 `advapi32.dll` (`RegSetValueExW`) 管理 Windows 开机自启，绝不拉起隐藏 `powershell.exe` 或 `reg.exe`，杜绝杀毒软件/HIPS 误报拦截。
   - **系统托盘驻留与优雅退出**：点击主窗口关闭按钮默认隐藏至系统托盘；通过托盘「退出」时自动触发 `aria2.saveSession` -> `aria2.shutdown` -> 保存 `tasks.json` -> 回收子进程，绝无孤儿进程残留。
 
+- **自动更新与智能安装程序 (`updater.rs` & NSIS)**：
+  - 内置 GitHub Release 自动检查更新，支持一键下载安装包并自动拉起覆盖升级。
+  - Windows NSIS 安装程序自动检测旧版安装目录、安装前自动停止旧版进程并静默卸载旧程序，同时完整保留 `~/.gravita/` 下的用户配置与历史下载记录。
+
 ### 2. 浏览器扩展 (`extension/` Manifest V3)
-- **智能下载接管**：监听 `chrome.downloads.onDeterminingFilename`（兼容 GitHub Release / 网盘 302 重定向直链），自动读取当前站点 `chrome.cookies` 并连同 `Referer`、`User-Agent` 一并推送至桌面端 `BridgeServer`（内置完整 TCP 拼包状态机），唤起桌面端前置弹窗确认。
-- **网页视频右上角悬浮下载条 (`content.js`)**：自动侦测页面中的 `<video>` 直链媒体，鼠标悬停时在视频右上角浮现 **「⬇ 使用 Gravita 下载该视频」** 快捷按钮。
+- **智能全量下载接管（支持 `Alt` 临时跳过）**：参考 IDM 拦截架构，监听 `chrome.downloads.onDeterminingFilename` 智能识别常见压缩包、安装包、音视频、文档及大文件，自动携带 `Cookie`、`Referer`、`User-Agent` 推送至桌面端；按住 `Alt` 键点击下载链接可临时交回浏览器原生下载。
+- **全站 `webRequest` 音视频流嗅探与悬浮下载条**：后台实时拦截页面与 `iframe` 中的视频/音频/HLS(`.m3u8`)/DASH(`.mpd`) 媒体流并在扩展图标上显示数量徽标，同时在网页 `<video>` 右上角浮现快捷下载按钮。
 - **右键菜单与划词/整页批量提取**：支持单个链接/图片/音视频右键下载，以及框选页面局部区域或整页右键 **「使用 Gravita 下载当前选中/页面全部可下载链接」**。
 - **自定义过滤规则 (`popup.html`)**：支持按最小文件大小阈值（MB）、扩展名白名单、排除域名黑名单过滤拦截。
 
@@ -47,7 +54,7 @@ Gravita/
 ├── crates/
 │   ├── aria2-rpc/          # Aria2 JSON-RPC 2.0 异步客户端与子进程静默托管库
 │   ├── core/               # 核心领域模型、远程 URL 预检、多重通配符展开、TCP 桥接服务与持久化
-│   └── desktop/            # 基于 GPUI + gpui-kit 的桌面客户端 UI、引擎调度器与原生 Win32 集成
+│   └── desktop/            # 基于 CPUI 的桌面客户端 UI、引擎调度器与原生 Win32 集成
 ├── extension/              # Chrome / Edge 浏览器扩展 (Manifest V3)
 │   ├── icons/              # 16x16 / 48x48 / 128x128 扩展图标
 │   ├── src/                # background.js / content.js / filter.js / bridge.js / popup.js
