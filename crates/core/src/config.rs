@@ -129,6 +129,13 @@ pub struct AppSettings {
     /// 用户选择忽略提醒的更新版本号（如 "v0.2.0"）
     #[serde(default)]
     pub ignored_update_version: Option<String>,
+    /// 界面主题模式："system" | "light" | "dark"
+    #[serde(default = "default_theme_mode")]
+    pub theme_mode: String,
+}
+
+fn default_theme_mode() -> String {
+    "system".to_string()
 }
 
 fn default_true() -> bool {
@@ -222,6 +229,7 @@ impl Default for AppSettings {
             auto_start: false,
             auto_check_update: true,
             ignored_update_version: None,
+            theme_mode: default_theme_mode(),
         }
     }
 }

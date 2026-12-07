@@ -69,14 +69,25 @@ jobs:
           !insertmacro MUI_LANGUAGE "SimpChinese"
 
           Section "Install"
-            ; 覆盖安装/更新前自动结束正在运行的旧版 Gravita 与内置 aria2c，防止文件被占用
+            ; 1. 安装/更新前自动结束正在运行的旧版 Gravita 与内置 aria2c，防止文件被占用
             nsExec::ExecToLog 'taskkill /F /IM Gravita.exe /T'
             nsExec::ExecToLog 'taskkill /F /IM aria2c.exe /T'
             Sleep 400
 
+            ; 2. 若旧安装目录存在旧版卸载程序，先静默卸载旧程序（_?= 同步等待完成，不触碰用户 .gravita 配置与任务记录）
+            IfFileExists "`$INSTDIR\Uninstall.exe" 0 +3
+              ExecWait '"`$INSTDIR\Uninstall.exe" /S _?=`$INSTDIR'
+              Delete "`$INSTDIR\Uninstall.exe"
+
+            ; 3. 安装新版本到目标目录并写入注册表（供下次更新自动识别安装路径及系统「应用和功能」展示）
             SetOutPath "`$INSTDIR"
             File /r "$StageDir\*.*"
             WriteRegStr HKCU "Software\Gravita" "InstallDir" "`$INSTDIR"
+            WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gravita" "DisplayName" "Gravita"
+            WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gravita" "DisplayVersion" "$Ver"
+            WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gravita" "Publisher" "Gravita"
+            WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gravita" "InstallLocation" "`$INSTDIR"
+            WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gravita" "UninstallString" '"`$INSTDIR\Uninstall.exe"'
             CreateDirectory "`$SMPROGRAMS\Gravita"
             CreateShortcut "`$SMPROGRAMS\Gravita\Gravita.lnk" "`$INSTDIR\Gravita.exe"
             CreateShortcut "`$DESKTOP\Gravita.lnk" "`$INSTDIR\Gravita.exe"
@@ -90,6 +101,7 @@ jobs:
             Delete "`$DESKTOP\Gravita.lnk"
             RMDir /r "`$SMPROGRAMS\Gravita"
             DeleteRegKey HKCU "Software\Gravita"
+            DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gravita"
             RMDir /r "`$INSTDIR"
           SectionEnd
           "@

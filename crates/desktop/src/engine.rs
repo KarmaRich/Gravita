@@ -40,6 +40,11 @@ pub enum EngineCommand {
         gid: String,
         delete_local_file: bool,
     },
+    /// 批量清空指定任务（可选同时删除本地文件）
+    ClearTasks {
+        gids: Vec<String>,
+        delete_local_files: bool,
+    },
     /// 实时更新 aria2 全局参数（由 AppSettings::to_aria2_global_options 生成）
     ApplyGlobalOptions(aria2_rpc::GlobalOptions),
     /// 当修改了带 `*` 的引擎启动级参数（如磁盘缓存、预分配、证书校验、RPC Secret、DHT 等）时，热重启内置 `aria2c` 进程并无缝重连
@@ -396,6 +401,39 @@ async fn handle_command(
                     }
                 }
                 if st.remove(&gid) {
+                    let _ = st.save_to_file(tasks_path);
+                }
+            }
+            Ok(())
+        }
+        EngineCommand::ClearTasks {
+            gids,
+            delete_local_files,
+        } => {
+            for gid in &gids {
+                let _ = client.remove(gid).await;
+                let _ = client.remove_download_result(gid).await;
+                if let Ok(mut cache) = url_cache.lock() {
+                    cache.remove(gid);
+                }
+            }
+            if let Ok(mut st) = store.lock() {
+                let mut changed = false;
+                for gid in &gids {
+                    if delete_local_files {
+                        if let Some(task) = st.all().iter().find(|t| &t.id == gid) {
+                            let file_path = task.full_path();
+                            let aria2_meta =
+                                PathBuf::from(format!("{}.aria2", file_path.display()));
+                            let _ = std::fs::remove_file(&file_path);
+                            let _ = std::fs::remove_file(&aria2_meta);
+                        }
+                    }
+                    if st.remove(gid) {
+                        changed = true;
+                    }
+                }
+                if changed {
                     let _ = st.save_to_file(tasks_path);
                 }
             }
