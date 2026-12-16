@@ -172,7 +172,7 @@ checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
 
 [[package]]
 name = "aria2-rpc"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -1704,7 +1704,7 @@ checksum = "913a7d294ad056474749152107309fdee3ec17d2482d1ab70fdc61a81c64b9a3"
 
 [[package]]
 name = "idm-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aria2-rpc",
  "reqwest",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "idm-desktop"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aria2-rpc",
  "cpui",
