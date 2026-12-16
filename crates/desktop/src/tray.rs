@@ -28,6 +28,7 @@ pub fn start_system_tray(cmd_tx: mpsc::UnboundedSender<EngineCommand>) {
         let item_hide = MenuItem::new("隐藏到托盘", true, None);
         let item_pause_all = MenuItem::new("全部暂停", true, None);
         let item_resume_all = MenuItem::new("全部继续", true, None);
+        let item_restart = MenuItem::new("重启应用", true, None);
         let item_quit = MenuItem::new("退出", true, None);
 
         let _ = menu.append(&item_show);
@@ -36,6 +37,7 @@ pub fn start_system_tray(cmd_tx: mpsc::UnboundedSender<EngineCommand>) {
         let _ = menu.append(&item_pause_all);
         let _ = menu.append(&item_resume_all);
         let _ = menu.append(&PredefinedMenuItem::separator());
+        let _ = menu.append(&item_restart);
         let _ = menu.append(&item_quit);
 
         let Ok(_tray) = TrayIconBuilder::new()
@@ -52,6 +54,7 @@ pub fn start_system_tray(cmd_tx: mpsc::UnboundedSender<EngineCommand>) {
         let hide_id = item_hide.id().clone();
         let pause_id = item_pause_all.id().clone();
         let resume_id = item_resume_all.id().clone();
+        let restart_id = item_restart.id().clone();
         let quit_id = item_quit.id().clone();
 
         // 独立阻塞监听托盘图标事件（零延迟响应左键单击，避免大量 Move 事件排队拖慢）
@@ -81,6 +84,8 @@ pub fn start_system_tray(cmd_tx: mpsc::UnboundedSender<EngineCommand>) {
                     let _ = cmd_tx.send(EngineCommand::PauseAll);
                 } else if ev.id == resume_id {
                     let _ = cmd_tx.send(EngineCommand::UnpauseAll);
+                } else if ev.id == restart_id {
+                    let _ = cmd_tx.send(EngineCommand::RestartApp);
                 } else if ev.id == quit_id {
                     let _ = cmd_tx.send(EngineCommand::ShutdownAndExit);
                 }

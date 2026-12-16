@@ -239,21 +239,75 @@ pub fn bring_window_to_front(title: &str) {
     {
         use std::ffi::OsStr;
         use std::os::windows::ffi::OsStrExt;
+        #[repr(C)]
+        #[derive(Default, Clone, Copy)]
+        struct WinRect {
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+        }
+        #[repr(C)]
+        struct MonitorInfo {
+            cb_size: u32,
+            rc_monitor: WinRect,
+            rc_work: WinRect,
+            dw_flags: u32,
+        }
         #[link(name = "user32")]
         unsafe extern "system" {
             fn FindWindowW(class_name: *const u16, window_name: *const u16) -> isize;
             fn ShowWindow(hwnd: isize, cmd_show: i32) -> i32;
+            fn GetWindowRect(hwnd: isize, rect: *mut WinRect) -> i32;
+            fn MonitorFromRect(rect: *const WinRect, flags: u32) -> isize;
+            fn MonitorFromWindow(hwnd: isize, flags: u32) -> isize;
+            fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
             fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
             fn SetForegroundWindow(hwnd: isize) -> i32;
+            fn InvalidateRect(hwnd: isize, rect: *const WinRect, erase: i32) -> i32;
         }
         let wide: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
         unsafe {
             let hwnd = FindWindowW(std::ptr::null(), wide.as_ptr());
             if hwnd != 0 {
-                ShowWindow(hwnd, 9);
+                ShowWindow(hwnd, 9); // SW_RESTORE
+
+                // 多显示器热插拔/切换后校验窗口是否落在可见屏幕内且尺寸正常，否则自动拉回主屏幕居中
+                let mut rect = WinRect::default();
+                let mut need_reposition = false;
+                if GetWindowRect(hwnd, &mut rect) != 0 {
+                    let w = rect.right - rect.left;
+                    let h = rect.bottom - rect.top;
+                    let on_any_monitor = MonitorFromRect(&rect, 0 /* MONITOR_DEFAULTTONULL */) != 0;
+                    if !on_any_monitor || w < 200 || h < 150 {
+                        need_reposition = true;
+                    }
+                }
+                if need_reposition {
+                    let hmon = MonitorFromWindow(hwnd, 1 /* MONITOR_DEFAULTTOPRIMARY */);
+                    let mut mi = MonitorInfo {
+                        cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+                        rc_monitor: WinRect::default(),
+                        rc_work: WinRect::default(),
+                        dw_flags: 0,
+                    };
+                    if hmon != 0 && GetMonitorInfoW(hmon, &mut mi) != 0 {
+                        let work_w = (mi.rc_work.right - mi.rc_work.left).max(640);
+                        let work_h = (mi.rc_work.bottom - mi.rc_work.top).max(480);
+                        let cur_w = rect.right - rect.left;
+                        let cur_h = rect.bottom - rect.top;
+                        let target_w = if cur_w >= 200 && cur_w <= work_w { cur_w } else { 1080.min(work_w - 40) };
+                        let target_h = if cur_h >= 150 && cur_h <= work_h { cur_h } else { 680.min(work_h - 40) };
+                        let x = mi.rc_work.left + (work_w - target_w) / 2;
+                        let y = mi.rc_work.top + (work_h - target_h) / 2;
+                        SetWindowPos(hwnd, 0, x, y, target_w, target_h, 0x0044 /* SWP_SHOWWINDOW | SWP_NOZORDER */);
+                    }
+                }
+
                 SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0043);
                 SetWindowPos(hwnd, -2, 0, 0, 0, 0, 0x0043);
                 SetForegroundWindow(hwnd);
+                InvalidateRect(hwnd, std::ptr::null(), 1);
             }
         }
     }

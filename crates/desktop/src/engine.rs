@@ -57,6 +57,8 @@ pub enum EngineCommand {
     SyncNow,
     /// 保存会话与历史记录，优雅关闭 aria2c 子进程并退出应用
     ShutdownAndExit,
+    /// 保存会话与历史记录，优雅关闭 aria2c 子进程后自动重启当前应用
+    RestartApp,
 }
 
 /// 后台引擎同步给 UI 的只读快照
@@ -177,6 +179,22 @@ impl DownloadEngine {
                                         if let Some(mut p) = guard.take() {
                                             let _ = p.stop();
                                         }
+                                    }
+                                    std::process::exit(0);
+                                }
+                                EngineCommand::RestartApp => {
+                                    let _ = client.save_session().await;
+                                    let _ = client.shutdown().await;
+                                    if let Ok(store) = store_arc.lock() {
+                                        let _ = store.save_to_file(&tasks_path);
+                                    }
+                                    if let Ok(mut guard) = proc_clone.lock() {
+                                        if let Some(mut p) = guard.take() {
+                                            let _ = p.stop();
+                                        }
+                                    }
+                                    if let Ok(exe) = std::env::current_exe() {
+                                        let _ = std::process::Command::new(exe).spawn();
                                     }
                                     std::process::exit(0);
                                 }
@@ -446,6 +464,7 @@ async fn handle_command(
             .map_err(|e| e.to_string()),
         EngineCommand::SyncNow
         | EngineCommand::ShutdownAndExit
+        | EngineCommand::RestartApp
         | EngineCommand::RestartEngine { .. } => Ok(()),
     };
 
